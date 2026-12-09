@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """0/1 Knapsack Blitz — exact solver (Python 3.13, stdlib only).
 
-Reads a batch of 0/1 knapsack instances from stdin:
+Reads a batch of 0/1 knapsack instances from stdin, or from the
+first .in file in $MAKEFUN_INPUT_DIR when stdin is empty, and
+writes the answers to stdout and, in file mode, to the matching
+.out file in $MAKEFUN_OUTPUT_DIR (the server reads only that file):
     T
     N W
     w1 v1
@@ -241,27 +244,36 @@ def solve_one(items, cap):
 
 
 def _read_input():
+    """Read the batch, returning (tokens, source_path).
+
+    Tokens come from stdin when it has data; otherwise from the first
+    .in file in the input dir. The server closes stdin and mounts the
+    case as /input/<id>.in, so source_path is that file's path (None
+    when stdin was used) — the caller writes the answers to the
+    matching /output/<id>.out.
+    """
     data = sys.stdin.buffer.read().split()
     if data:
-        return data
-    # Fallback: the grader also leaves the case file under the input dir.
+        return data, None
     d = os.environ.get("MAKEFUN_INPUT_DIR", "/input")
     try:
         names = sorted(os.listdir(d))
     except OSError:
-        return data
+        return data, None
     for name in names:
         if name.endswith(".in"):
+            path = os.path.join(d, name)
             try:
-                with open(os.path.join(d, name), "rb") as f:
-                    return f.read().split()
+                with open(path, "rb") as f:
+                    return f.read().split(), path
             except OSError:
                 continue
-    return data
+    return data, None
 
 
 def solve():
-    nums = list(map(int, _read_input()))
+    tokens, in_path = _read_input()
+    nums = list(map(int, tokens))
     if not nums:
         return
     t = nums[0]
@@ -281,9 +293,21 @@ def solve():
             items.append((nums[idx], nums[idx + 1]))
             idx += 2
         out.append(str(solve_one(items, cap)))
-    sys.stdout.write("\n".join(out))
+    text = "\n".join(out)
     if out:
-        sys.stdout.write("\n")
+        text += "\n"
+    sys.stdout.write(text)
+    if in_path is not None:
+        # File mode (the server's contract): mirror the answers to
+        # /output/<same stem>.out. Stdout is not read by the server.
+        out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+        stem = os.path.splitext(os.path.basename(in_path))[0]
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+            with open(os.path.join(out_dir, stem + ".out"), "w") as f:
+                f.write(text)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":
